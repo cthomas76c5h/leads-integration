@@ -494,6 +494,18 @@ CREATE TABLE IF NOT EXISTS usage_facts (
   PRIMARY KEY (firm_id, interaction_id)
 );
 
+-- An interaction that left no lead, rated when its cycle closed (abandoned or lost: free). Rating's
+-- judgement, kept apart from the center's facts.
+CREATE TABLE IF NOT EXISTS usage_ratings (
+  firm_id TEXT NOT NULL REFERENCES firms(id),
+  interaction_id TEXT NOT NULL,
+  cycle_until INTEGER NOT NULL,
+  billable INTEGER NOT NULL,
+  rule TEXT NULL,
+  rated_at INTEGER NOT NULL,
+  PRIMARY KEY (firm_id, interaction_id)
+);
+
 -- Until the suite shares firm ids: a sender's firm id, mapped by hand to a firm here.
 CREATE TABLE IF NOT EXISTS firm_aliases (
   alias TEXT PRIMARY KEY,

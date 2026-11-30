@@ -114,7 +114,39 @@ let rules =
     [ "solicitation@1", "Solicitation or vendor"
       "system@1", "System entry or test"
       "hang-up-20s@1", "Hang-up under 20 seconds, no details"
-      "repeat-10m@1", "Repeat call within 10 minutes" ]
+      "repeat-10m@1", "Repeat call within 10 minutes"
+      "abandoned@1", "Nobody answered: the caller left first"
+      "lost@1", "Lost by us before it was handled to the end" ]
+
+/// The rule that makes an interaction with no lead free: one nobody answered, or one the center lost.
+/// A handled interaction with no lead has none: it isn't rated (answers.md, billing).
+let leadlessRule (result: string) =
+    match result with
+    | "Abandoned" -> Some "abandoned@1"
+    | "Lost" -> Some "lost@1"
+    | _ -> None
+
+/// An interaction that left no lead, as a conversation, when a rule makes it free; else none.
+let leadlessConversation (u: Store.UsageFact) : Conversation option =
+    leadlessRule u.Result
+    |> Option.map (fun rule ->
+        { EventId = $"usage:{u.Interaction}"
+          At = u.EndedAt
+          Category = "unmapped"
+          Seconds = int ((u.DurationMs + 999L) / 1000L)
+          Billable = false
+          Rule = rule
+          Units = 0 })
+
+/// How rating sees one usage fact (docs/api.md, UsageFact.rating).
+type UsageRating = { Is: string; Rule: string }
+
+let usageRating (s: Session) (u: Store.UsageFact) : UsageRating =
+    if Store.hasLead s u.FirmId u.Interaction then { Is = "as-lead"; Rule = null }
+    else
+        match leadlessRule u.Result with
+        | Some rule -> { Is = "free"; Rule = rule }
+        | None -> { Is = "not-rated"; Rule = null }
 
 let private ruleLabel id = rules |> List.tryFind (fst >> (=) id) |> Option.map snd |> Option.defaultValue id
 
@@ -323,7 +355,11 @@ let rate (s: Session) (a: Account) (from: int64) (until: int64) (nowMs: int64) :
                 |> List.filter (isNull >> not)
                 |> String.concat "; " },
             p)
-    let cs = conversationsMeasured (Store.corrected s a.FirmId) (Store.measuredSeconds s a.FirmId) (eventsBetween s a.FirmId from (min until nowMs))
+    let leadless = Store.leadlessUsage s a.FirmId from (min until nowMs)
+    let cs =
+        Array.append
+            (conversationsMeasured (Store.corrected s a.FirmId) (Store.measuredSeconds s a.FirmId) (eventsBetween s a.FirmId from (min until nowMs)))
+            (leadless |> Array.choose leadlessConversation)
     let billable = cs |> Array.filter _.Billable
     let units = billable |> Array.sumBy _.Units
     let included = segments |> Array.sumBy (fun (x, _) -> x.Included)
@@ -340,18 +376,17 @@ let rate (s: Session) (a: Account) (from: int64) (until: int64) (nowMs: int64) :
         |> Array.filter (fun l -> l.CreatedAt >= from && l.CreatedAt < until)
     let state (l: Store.LeadSummary) = if isNull (box l.HandOff) then "" else l.HandOff.State
     let free = cs.Length - billable.Length
-    let unrated = Store.usageWithoutLead s a.FirmId from until
+    // Handled, yet still no lead an hour after it ended: every handled interaction should bring its
+    // lead (suite S-1), so it isn't billed, and the statement says so.
+    let missingLeads = leadless |> Array.filter (fun u -> (leadlessRule u.Result).IsNone && nowMs - u.EndedAt > 3_600_000L)
     let checks =
         [| if segments.Length = 0 then { Code = "no-plan"; Severity = "bad"; Message = "No subscription on the price book for this cycle" }
            if included > 0 && units > 2 * included then { Code = "usage-spike"; Severity = "warn"; Message = $"{units} billable conversations against {included} included: more than double" }
            if cs.Length >= 10 && free * 100 / cs.Length > 40 then
                { Code = "free-share"; Severity = "warn"; Message = $"{free * 100 / cs.Length}%% of conversations were free: check the rules are not misfiring" }
-           // Calls the center measured that left no lead: not rated, since rating counts one per lead. Seen,
-           // so nobody takes the statement for every call (docs/contracts/usage, "Gaps").
-           if not unrated.IsEmpty then
-               let n = unrated |> List.sumBy snd
-               let how = String.Join(", ", unrated |> List.map (fun (result, count) -> $"{count} {result}"))
-               { Code = "usage-without-lead"; Severity = "info"; Message = $"{n} interactions with usage facts but no lead were not rated ({how})" }
+           if missingLeads.Length > 0 then
+               { Code = "usage-without-lead"; Severity = "warn"
+                 Message = $"{missingLeads.Length} handled interactions have usage facts but still no lead an hour after they ended: not billed; their leads should have been published" }
            for x in subs do
                if x.DiscountPct > 0 && x.DiscountUntil.HasValue && x.DiscountUntil.Value < nowMs then
                    { Code = "discount-expired"; Severity = "warn"; Message = $"A {x.DiscountPct}%% discount ({x.DiscountReason}) ended; confirm it is no longer applied" } |]
@@ -409,7 +444,18 @@ let closeCycle (s: Session) (firmId: string) (until: int64) : int =
     for c in cs do
         s.Execute "INSERT INTO usage (event_id, cycle_until, billable, rule, rated_at) VALUES ($1,$2,$3,$4,$5)" [ c.EventId; until; c.Billable; c.Rule; now () ] |> ignore
         Store.emit s "UsageRated" firmId c.EventId null
-    cs.Length
+    // Interactions that left no lead and ended before the cycle closed: the free ones, rated once.
+    let leadless =
+        Store.leadlessUsage s firmId 0L until
+        |> Array.filter (fun u -> s.TryOne "SELECT 1 FROM usage_ratings WHERE firm_id=$1 AND interaction_id=$2" [ firmId; u.Interaction ] (fun _ -> true) |> Option.isNone)
+        |> Array.choose (fun u -> leadlessConversation u |> Option.map (fun c -> u, c))
+    for u, c in leadless do
+        s.Execute
+            "INSERT INTO usage_ratings (firm_id, interaction_id, cycle_until, billable, rule, rated_at) VALUES ($1,$2,$3,$4,$5,$6)"
+            [ firmId; u.Interaction; until; c.Billable; c.Rule; now () ]
+        |> ignore
+        Store.emit s "UsageRated" firmId null null
+    cs.Length + leadless.Length
 
 /// "current" or "previous". A closed cycle is rated once and kept: its statement never
 /// changes with later plan or price changes.

@@ -82,27 +82,42 @@ let tests =
             Expect.equal (r.Usage.Payload.GetProperty("handled_in_language").GetString()) "es" "kept as sent"
         }
 
-        test "measured calls that left no lead are not rated, and the statement says so without flagging it" {
+        test "calls that left no lead: abandoned and lost are free conversations; a handled one is not billed, and flagged once it is late" {
             use t = new TempDb()
             let firmId = firm t
             let clock = now ()
-            let ended (interaction: string) (result: string) =
-                withFields [ "interaction", str interaction; "result", str result; "ended_at", num (clock - 60_000L); "started_at", num (clock - 120_000L) ]
-            Billing.ingestUsage t.Db (ended "call-gone-1" "Abandoned") |> ignore
-            Billing.ingestUsage t.Db (ended "call-gone-2" "Abandoned") |> ignore
-            Billing.ingestUsage t.Db (ended "call-handled" "Handled") |> ignore
-            // One with its lead: rated as that lead, so not counted here.
+            let ended (interaction: string) (result: string) (agoMs: int64) =
+                withFields [ "interaction", str interaction; "result", str result; "ended_at", num (clock - agoMs); "started_at", num (clock - agoMs - 60_000L) ]
+            Billing.ingestUsage t.Db (ended "call-gone-1" "Abandoned" 60_000L) |> ignore
+            Billing.ingestUsage t.Db (ended "call-gone-2" "Lost" 60_000L) |> ignore
+            Billing.ingestUsage t.Db (ended "call-handled-now" "Handled" 60_000L) |> ignore
+            // One with its lead: rated as that lead.
             Dispatch.intake t.Db firmId "call-with-lead" (sampleLead ()) |> ignore
-            Billing.ingestUsage t.Db (ended "call-with-lead" "PutThrough") |> ignore
+            Billing.ingestUsage t.Db (ended "call-with-lead" "PutThrough" 60_000L) |> ignore
             Db.write t.Db (fun s ->
                 Billing.seedPriceBook s clock
                 Billing.seedAccounts s clock (fun _ -> "answer") None None)
+            let ratings = Db.read t.Db (fun s -> Store.firmUsage s firmId |> Array.map (fun u -> u.Interaction, (Billing.usageRating s u).Is) |> Map.ofArray)
+            Expect.equal ratings["call-gone-1"] "free" "abandoned: free"
+            Expect.equal ratings["call-gone-2"] "free" "lost: free"
+            Expect.equal ratings["call-handled-now"] "not-rated" "handled, no lead: not rated"
+            Expect.equal ratings["call-with-lead"] "as-lead" "rated as its lead"
             let st = Db.write t.Db (fun s -> Billing.statement s firmId "current" (now ()))
-            Expect.equal st.Conversations 1 "one conversation: the lead"
-            let note = st.Checks |> Array.find (fun c -> c.Code = "usage-without-lead")
-            Expect.equal note.Severity "info" "a note, not a flag"
-            Expect.stringContains note.Message "3 interactions" "counted"
-            Expect.stringContains note.Message "2 Abandoned, 1 Handled" "by how they ended"
+            Expect.equal st.Conversations 3 "the lead, and the two free calls"
+            Expect.equal st.Billable 1 "only the lead is billable"
+            Expect.isTrue (st.FreeByRule |> Array.exists (fun r -> r.Rule = "abandoned@1" && r.Count = 1)) "free by its rule"
+            Expect.isFalse (st.Checks |> Array.exists (fun c -> c.Code = "usage-without-lead")) "a handled call minutes old may still bring its lead"
+            Billing.ingestUsage t.Db (ended "call-handled-late" "Handled" (2L * 3_600_000L)) |> ignore
+            let later = Db.write t.Db (fun s -> Billing.statement s firmId "current" (now ()))
+            let warn = later.Checks |> Array.find (fun c -> c.Code = "usage-without-lead")
+            Expect.equal warn.Severity "warn" "flagged: its lead should have come"
+            Expect.stringContains warn.Message "1 handled interactions" "the late one only"
+            // Closing the cycle rates the free ones once; closing again adds nothing.
+            let until = now () + 1L
+            Db.write t.Db (fun s -> Billing.closeCycle s firmId until) |> ignore
+            Db.write t.Db (fun s -> Billing.closeCycle s firmId until) |> ignore
+            let rated = Db.read t.Db (fun s -> s.Query "SELECT interaction_id, rule FROM usage_ratings ORDER BY interaction_id" [] (fun r -> r.GetString 0, r.GetString 1))
+            Expect.equal rated [| "call-gone-1", "abandoned@1"; "call-gone-2", "lost@1" |] "rated once each; handled ones never"
         }
 
         test "rating takes a lead's length from its interaction's usage facts, not the estimate" {

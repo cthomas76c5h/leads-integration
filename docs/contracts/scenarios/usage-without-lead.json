@@ -1,0 +1,56 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "usage-without-lead",
+  "story": "The call center publishes usage for three interactions that left no lead. A caller who hung up before anyone answered, and a call the center lost, are free conversations: the firm sees them and pays nothing. A call that was handled but has no lead is not rated: every handled interaction should come with its lead, so a missing one is ours to find, not the firm's to pay for.",
+  "slice": 10,
+  "model": "lab",
+  "proves": [
+    "docs/lead-delivery/answers.md#billing (a call with usage but no lead: free when abandoned or lost; a handled one is not rated)"
+  ],
+  "given": {
+    "clock": "2026-11-16T08:00:00-05:00",
+    "firms": [
+      {
+        "id": "firm-a",
+        "name": "Example Firm A",
+        "canonicalId": "frm-n0l3ad7x"
+      }
+    ],
+    "destinations": [
+      {
+        "id": "email",
+        "firm": "firm-a",
+        "kind": "email",
+        "role": "usual"
+      }
+    ]
+  },
+  "when": [
+    {
+      "at": "+1m",
+      "usage": { "interaction": "call-9801", "firm": "firm-a", "durationMs": 31000, "result": "Abandoned" }
+    },
+    {
+      "at": "+2m",
+      "usage": { "interaction": "call-9802", "firm": "firm-a", "durationMs": 95000, "result": "Lost" }
+    },
+    {
+      "at": "+3m",
+      "usage": { "interaction": "call-9803", "firm": "firm-a", "durationMs": 240000, "result": "Handled" }
+    }
+  ],
+  "then": [
+    {
+      "at": "+5m",
+      "billing": { "interaction": "call-9801", "firm": "firm-a", "is": "free" }
+    },
+    {
+      "at": "+5m",
+      "billing": { "interaction": "call-9802", "firm": "firm-a", "is": "free" }
+    },
+    {
+      "at": "+5m",
+      "billing": { "interaction": "call-9803", "firm": "firm-a", "is": "not-rated" }
+    }
+  ]
+}

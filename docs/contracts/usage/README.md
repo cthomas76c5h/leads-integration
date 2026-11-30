@@ -30,8 +30,8 @@ of an estimate. They are facts only: **rating alone decides what is billable** (
 
 | Gap | Effect today |
 |---|---|
-| An interaction with usage but no lead (abandoned, lost, a call that left no lead) | Kept, not rated: conversations are still one per lead. The statement says how many, by how they ended (check `usage-without-lead`, a note that never flags the account). How to rate them is a business rule still to decide: abandoned and lost calls are presumably free, but a handled call with no lead may only mean its lead hasn't arrived |
+| An interaction with usage but no lead | **Rated since 2026-11-25** ([answers](../../lead-delivery/answers.md#billing)): abandoned or lost, a free conversation (rated once when its cycle closes, in `usage_ratings`); handled, not billed, and a statement warning (`usage-without-lead`) once it still has no lead an hour after it ended. `GET /api/firms/{id}/usage` gives each fact's rating |
 | Usage that arrives after its cycle closed | A closed cycle stays as it was locked; the usage is kept, not re-rated |
-| The category is not in `usage/1` | It comes from the lead, as before; a call without a lead has none |
+| The category is not in `usage/1` | It comes from the lead; a call without a lead is free or not rated, so it needs none (suite X-22) |
 | One billing account per firm | Accounts holding several firms wait for M6 (suite X-5) |
 | The center does not publish yet | Its example is the only record so far; the center's outbox is M3's |

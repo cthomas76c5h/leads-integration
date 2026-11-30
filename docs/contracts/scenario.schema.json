@@ -387,10 +387,12 @@
         "usage": {
           "description": "The call center publishes the usage facts of a lead's interaction (C6, usage/1, docs/contracts/usage/): measured, so rating uses them instead of a synthetic duration. The interaction ended at this step's time",
           "type": "object",
-          "required": ["lead", "durationMs"],
+          "required": ["durationMs"],
           "additionalProperties": false,
           "properties": {
-            "lead": { "$ref": "#/$defs/id" },
+            "lead": { "$ref": "#/$defs/id", "description": "The lead whose interaction this is; or, for an interaction that left no lead, interaction and firm" },
+            "interaction": { "type": "string" },
+            "firm": { "$ref": "#/$defs/id" },
             "durationMs": { "type": "integer", "minimum": 0 },
             "result": { "enum": ["PutThrough", "Message", "Handled", "Abandoned", "Lost"], "default": "Handled" }
           }
@@ -841,7 +843,6 @@
           "description": "How the lead's conversation is billed (RFC-008 §6.2)",
           "type": "object",
           "required": [
-            "lead",
             "is"
           ],
           "additionalProperties": false,
@@ -849,12 +850,15 @@
             "lead": {
               "$ref": "#/$defs/id"
             },
+            "interaction": { "type": "string", "description": "An interaction that left no lead: its usage facts' rating (with firm)" },
+            "firm": { "$ref": "#/$defs/id" },
             "is": {
               "enum": [
                 "billable",
                 "free",
                 "under-review",
-                "credited-next-cycle"
+                "credited-next-cycle",
+                "not-rated"
               ]
             }
           }

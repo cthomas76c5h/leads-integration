@@ -256,14 +256,20 @@ class LabAdapter:
         return payload
 
     def _usage(self, u, ended_at):
-        """The center's usage facts for a lead's interaction (usage/1): its example, with this lead's
-        interaction, firm and measured duration, ended now."""
-        lead = self.lead_steps.get(u["lead"])
-        if lead is None:
-            raise Unsupported("usage for a lead the scenario never recorded")
+        """The center's usage facts for an interaction (usage/1): its example, with the interaction (a
+        lead's, or one that left no lead), the firm and the measured duration, ended now."""
+        if "lead" in u:
+            lead = self.lead_steps.get(u["lead"])
+            if lead is None:
+                raise Unsupported("usage for a lead the scenario never recorded")
+            interaction, firm = lead.get("conversation") or lead["id"], lead["firm"]
+        elif "interaction" in u and "firm" in u:
+            interaction, firm = u["interaction"], u["firm"]
+        else:
+            raise Unsupported("usage needs a lead, or an interaction and its firm")
         payload = json.loads(USAGE_EXAMPLE.read_text(encoding="utf-8"))
-        payload["interaction"] = lead.get("conversation") or lead["id"]
-        payload["firm"] = self.canonical.get(lead["firm"]) or self.aliases.get(lead["firm"], f"unknown-{lead['firm']}")
+        payload["interaction"] = interaction
+        payload["firm"] = self.canonical.get(firm) or self.aliases.get(firm, f"unknown-{firm}")
         payload["ended_at"] = ended_at
         payload["started_at"] = ended_at - u["durationMs"]
         payload["duration_ms"] = u["durationMs"]
@@ -644,6 +650,13 @@ class LabAdapter:
                     problems.append(f"offered {v['offered']}, expected {want}")
             return (not problems), "; ".join(problems)
         if kind == "billing":
+            if "interaction" in x:
+                facts = self.api.ok("GET", f"/api/firms/{self.firms[x['firm']]}/usage")
+                fact = next((f for f in facts if f["interaction"] == x["interaction"]), None)
+                if fact is None:
+                    return False, f"no usage facts for {x['interaction']}"
+                got = fact["rating"]["is"]
+                return got == x["is"], f"billing {got}, expected {x['is']}"
             v = self.api.ok("GET", f"/api/leads/{self.leads[x['lead']]}/billing")
             return v["is"] == x["is"], f"billing {v['is']}, expected {x['is']}"
         if kind == "outcome":

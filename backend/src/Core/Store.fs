@@ -374,17 +374,19 @@ let measuredSeconds (s: Session) (firmId: string) : Map<string, int> =
         (fun r -> Read.str r 0, int ((Read.int64 r 1 + 999L) / 1000L))
     |> Map.ofArray
 
-/// A firm's interactions with usage facts but no lead, that ended in [from, until), counted by how
-/// they ended. Rating counts one conversation per lead, so these are not rated (docs/contracts/usage).
-let usageWithoutLead (s: Session) (firmId: string) (from: int64) (until: int64) : (string * int) list =
+/// A firm's interactions with usage facts but no lead, that ended in [from, until), oldest first.
+let leadlessUsage (s: Session) (firmId: string) (from: int64) (until: int64) : UsageFact[] =
     s.Query
-        """SELECT u.result, COUNT(*) FROM usage_facts u
-           WHERE u.firm_id = $1 AND u.ended_at >= $2 AND u.ended_at < $3
-             AND NOT EXISTS (SELECT 1 FROM events e WHERE e.firm_id = u.firm_id AND e.conversation_id = u.interaction_id)
-           GROUP BY u.result ORDER BY u.result"""
+        $"""SELECT {usageCols} FROM usage_facts u
+            WHERE u.firm_id = $1 AND u.ended_at >= $2 AND u.ended_at < $3
+              AND NOT EXISTS (SELECT 1 FROM events e WHERE e.firm_id = u.firm_id AND e.conversation_id = u.interaction_id)
+            ORDER BY u.ended_at, u.interaction_id"""
         [ firmId; from; until ]
-        (fun r -> Read.str r 0, Read.int r 1)
-    |> List.ofArray
+        readUsage
+
+/// Whether an interaction left a lead at this firm.
+let hasLead (s: Session) (firmId: string) (interaction: string) =
+    s.TryOne "SELECT 1 FROM events WHERE firm_id=$1 AND conversation_id=$2" [ firmId; interaction ] (fun _ -> true) |> Option.isSome
 
 // ----- Firm aliases: a sender's firm id, mapped by hand until the suite shares firm ids -----
 

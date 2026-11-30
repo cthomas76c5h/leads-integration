@@ -97,6 +97,12 @@ def scenario_problems(s: dict, modes: set[str], categories: set[str], areas: set
                 problems.append(f"access at {step['at']}: no firm {acc['firm']}")
             if acc["lead"] not in leads:
                 problems.append(f"access at {step['at']}: no earlier lead {acc['lead']}")
+        if "usage" in step:
+            u = step["usage"]
+            if ("lead" in u) == ("interaction" in u):
+                problems.append(f"usage at {step['at']}: name a lead, or an interaction and its firm (one of the two)")
+            elif "interaction" in u and u.get("firm") not in firms:
+                problems.append(f"usage at {step['at']}: no firm {u.get('firm')}")
         if "cycleCloses" in step and step["cycleCloses"]["firm"] not in firms:
             problems.append(f"cycle close at {step['at']}: no firm {step['cycleCloses']['firm']}")
 
@@ -111,9 +117,19 @@ def scenario_problems(s: dict, modes: set[str], categories: set[str], areas: set
             refs.append(("lead", e["handOff"]["lead"]))
             if "by" in e["handOff"]:
                 refs.append(("destination", e["handOff"]["by"]))
-        for key in ("outcome", "capture", "billing"):
+        for key in ("outcome", "capture"):
             if key in e:
                 refs.append(("lead", e[key]["lead"]))
+        if "billing" in e:
+            b = e["billing"]
+            if ("lead" in b) == ("interaction" in b):
+                problems.append(f"billing at {e['at']}: name a lead, or an interaction and its firm (one of the two)")
+            elif "lead" in b:
+                refs.append(("lead", b["lead"]))
+            elif "firm" not in b:
+                problems.append(f"billing at {e['at']}: an interaction needs its firm")
+            else:
+                refs.append(("firm", b["firm"]))
         if "access" in e:
             refs += [("lead", e["access"]["lead"]), ("firm", e["access"]["firm"])]
         if "classification" in e:

@@ -223,8 +223,20 @@ let ingestUsage (c: Ctx) : EndpointHandler =
                 return! (if r.Duplicate then ok answer else created answer) ctx
         }
 
+/// A firm's usage facts, each with how rating sees it (docs/api.md, UsageFact).
 let firmUsage (c: Ctx) (firmId: string) : EndpointHandler =
-    fun ctx -> ok (Db.read c.Db (fun s -> Store.firmOrFail s firmId |> ignore; Store.firmUsage s firmId)) ctx
+    fun ctx ->
+        let rows =
+            Db.read c.Db (fun s ->
+                Store.firmOrFail s firmId |> ignore
+                Store.firmUsage s firmId |> Array.map (fun u -> u, Billing.usageRating s u))
+        let items = Text.Json.Nodes.JsonArray()
+        for u, r in rows do
+            let o = Text.Json.Nodes.JsonNode.Parse(Json.serialize u).AsObject()
+            o["rating"] <- Text.Json.Nodes.JsonNode.Parse(Json.serialize r)
+            items.Add o
+        ctx.Response.ContentType <- "application/json; charset=utf-8"
+        ctx.Response.WriteAsync(items.ToJsonString())
 
 let leadContract (c: Ctx) (id: string) : EndpointHandler =
     fun ctx ->
