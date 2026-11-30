@@ -449,7 +449,7 @@ export type SetupAction = 'send' | 'test' | 'confirm' | 'go-live' | 'discard';
 
 export type Tier = 'answer' | 'deliver' | 'insight';
 export interface Price { id: string; plan: string; version: number; tier: Tier; name: string; monthlyCents: number; included: number; overageCents: number; effectiveFrom: number }
-/** 'info' is shown but never flags an account (usage-without-lead: measured calls that left no lead). */
+/** 'info' is shown but never flags an account; 'warn' and 'bad' do (e.g. usage-without-lead, a warn: handled calls still without a lead an hour on). */
 export interface StatementCheck { code: string; severity: 'bad' | 'warn' | 'info'; message: string }
 export interface Statement {
   timeZone: string;

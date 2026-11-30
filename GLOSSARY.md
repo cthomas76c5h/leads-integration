@@ -51,7 +51,7 @@ A lead taken in a versioned contract (today `intake-lead/draft-2`, the lead the 
 _Avoid_: external lead, webhook lead
 
 **Usage facts**:
-What one ended interaction used, as the call center publishes it (`usage/1`): its length and parts, how it ended, who answered. Facts only: whether it is billable is rating's to decide. Rating takes a lead's length from them where they exist. *Lab (M5).* See [usage](docs/contracts/usage/README.md).
+What one ended interaction used, as the call center publishes it (`usage/1`): its length and parts, how it ended, who answered. Facts only: whether it is billable is rating's to decide. Rating takes a lead's length from them where they exist; an interaction that left no lead is a free conversation when abandoned or lost, and not rated when handled ([answers](docs/lead-delivery/answers.md#billing)). *Lab (M5).* See [usage](docs/contracts/usage/README.md).
 _Avoid_: billing record, billable usage
 
 **Firm alias**:
@@ -305,7 +305,7 @@ A call or chat that Answering AI took and that reached a person or produced a le
 _Avoid_: minute, billed minute
 
 **Non-billable rule**:
-A named, versioned rule that makes a conversation free (a solicitation, a wrong number, an instant hang-up, a repeat call, a test). Every free conversation records the rule that made it so.
+A named, versioned rule that makes a conversation free (a solicitation, a wrong number, an instant hang-up, a repeat call, a test; a call nobody answered, or one we lost, that left no lead). Every free conversation records the rule that made it so.
 _Avoid_: no-charge (as a call type)
 
 **Price book**:

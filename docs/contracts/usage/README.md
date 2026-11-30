@@ -25,12 +25,17 @@ of an estimate. They are facts only: **rating alone decides what is billable** (
    interaction id (`Store.measuredSeconds`). That lead's length is the measured `duration_ms`
    (rounded up to a second), not the lab's estimate: a nameless caller who talked 45 seconds is not a
    free hang-up, and a 25-minute call counts as two under fair use.
+5. **An interaction that left no lead is rated on its own** (`Store.leadlessUsage`;
+   [answers](../../lead-delivery/answers.md#billing)). Abandoned or lost: a free conversation under
+   `abandoned@1` or `lost@1`, recorded once when its cycle closes (`usage_ratings`, apart from the
+   center's facts). Handled: not billed, and a statement warning (`usage-without-lead`) once it still
+   has no lead an hour after it ended. `GET /api/firms/{id}/usage` gives each fact's rating
+   (`as-lead`, `free`, `not-rated`); scenario `usage-without-lead` proves it.
 
 ## Gaps this slice leaves
 
 | Gap | Effect today |
 |---|---|
-| An interaction with usage but no lead | **Rated since 2026-11-25** ([answers](../../lead-delivery/answers.md#billing)): abandoned or lost, a free conversation (rated once when its cycle closes, in `usage_ratings`); handled, not billed, and a statement warning (`usage-without-lead`) once it still has no lead an hour after it ended. `GET /api/firms/{id}/usage` gives each fact's rating |
 | Usage that arrives after its cycle closed | A closed cycle stays as it was locked; the usage is kept, not re-rated |
 | The category is not in `usage/1` | It comes from the lead; a call without a lead is free or not rated, so it needs none (suite X-22) |
 | One billing account per firm | Accounts holding several firms wait for M6 (suite X-5) |

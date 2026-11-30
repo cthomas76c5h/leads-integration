@@ -50,6 +50,7 @@ long calls with good clients.
 | Hang-up before a set time (for example 20 seconds) with no details given | A caller who hung up immediately |
 | Repeat call from the same number within a set time (for example 10 minutes) | The caller rang back after being cut off |
 | Test and system calls | Test leads, setup checks |
+| A call that left no lead because nobody answered or we lost it ([decision](../lead-delivery/answers.md#billing)) | The caller hung up while ringing; the call dropped on our side |
 
 Each rule has an id and a version; every non-billable conversation in the ledger
 records which rule made it free. Nobody marks calls free by hand; an operator who
